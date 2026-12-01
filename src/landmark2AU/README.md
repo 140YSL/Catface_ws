@@ -1,5 +1,61 @@
 # Landmark AU 估计量实验
 
+## 关键点人工修正
+
+```bash
+python3 src/landmark2AU/landmark2AU/manual_correction.py
+```
+
+依赖 Tkinter 和 Pillow。默认读取 `cat_video/sim/simcat_video_extra` 中的原图，
+以及同级的 `simcat_video_extra_landmarks.json`；若存在单数文件名
+`simcat_video_extra_landmark.json`，优先读取该文件。
+可用 `--json PATH --image-root PATH` 指定其他 JSON 和图片根目录。
+
+底部选择 AU，下方显示图片名称和当前进度，上一张/下一张按强度数值排序。
+拖动黄色编号 0–47 的关键点进行修改；红色编号 48–51 是固定脸框角点。
+窗口缩放后仍按原图像素坐标保存。点击“保存人工修改”（或 Ctrl+S）只更新当前
+图片的面部点；首次保存会在原 JSON 旁创建 `.json.bak` 备份。
+切换 AU、翻页或关闭时，会提示保存、丢弃或取消未保存的修改。
+重新构建并 source 工作空间后也可使用 `ros2 run landmark2AU manual_correction`。
+
+## AU 曲线可视化编辑器
+
+```bash
+/home/ubuntu/miniconda3/envs/cat_video_process/bin/python src/landmark2AU/landmark2AU/smooth_landmark2au.py
+```
+
+依赖 NumPy、SciPy、Matplotlib 和 Tk。默认只读加载
+`cat_video/sim/landmark2au_analysis/au_estimates.csv`，每个 AU 取自身动作组
+及对应的 `*_estimate` 列，得到强度 0–5、步长 0.2 的 26 个控制点。
+脚本不导入模型，也不修改 CSV；灰线显示原始 CSV，橙色控制点可上下拖动，
+横坐标固定。切换底部 11 个 AU 按钮会保留各自临时编辑。
+
+“插值”使用带正幅度、正斜率的 Logistic S 型曲线做鲁棒最小二乘拟合，
+曲线在整个 0–5 区间严格单调、斜率连续且只有一个主要转折区域；不强制穿过控制点，
+允许控制点与拟合曲线存在距离。蓝色拟合曲线不可拖动；改变控制点后需先插值再保存。
+拟合限制 S 型增长陡峭程度，避免阶跃式变化，并使用鲁棒损失减弱个别控制点的牵引。
+可用 `--monotonic decreasing` 将规则改为严格单调递减。
+
+默认维护 `src/landmark2AU/config/landmark2au_curves.npy`，数组形状为
+`(11, 501, 2)`，不是二维矩阵：`data[i, :, 0]` 是 0–5、步长 0.01
+的实际 AU 强度，`data[i, :, 1]` 是对应估计值。第一维固定顺序为：
+
+```text
+LAU143, RAU143, LEAD104, READ104, LEAD101, READ101,
+LEAD106, READ106, AU109-110, AU26, AU118
+```
+
+已有 NPY 时，蓝线初始值直接从 NPY 加载，控制点仍来自 CSV；
+没有 NPY 时，先在内存中从 CSV 初始化所有曲线，首次保存才创建文件。
+“保存”只更新当前 AU，其他 AU 保留各自已保存曲线；首次保存会同时写入
+其他 AU 的默认初始化曲线，其他尚未保存的编辑不会被写入。
+
+“由对称获得”复制另一侧同动作的当前拟合曲线，并从该曲线同步采样控制点，
+不会自动保存。支持 143、104、101、106 的左右互拷；其余三个 AU 无对称项。
+关闭窗口会丢弃未保存的编辑。可用 `--csv PATH --npy PATH` 指定其他数据文件；
+例如无毛模型数据应使用单独的 NPY。重新构建并 source 工作空间后也可运行
+`ros2 run landmark2AU smooth_landmark2au`。
+
 ## AU 估计公式验证：直接比较两份点集
 
 ```bash
@@ -43,9 +99,15 @@ JSON 对象键使用字符串，如 `"0.0"`、`"0.2"`。缓存校验点数、有
 - `landmarks.npz`：各组按文件名强度排序的 `(N, 52, 2)` 原图坐标，包含脸框角点。
 - `analysis.json`：参考文件路径、中性脸 52 点、单位及各曲线的变化范围；不输出 baseline。
 
-耳外转估计量单位为弧度，其余为无量纲比例。现有公式保留原定义；AU118 当前
-仍使用上唇向下位移作为候选特征，耳前后仍使用二维投影高度代理。当前阶段用于
-验证公式，不宣称已经恢复准确 AU 强度。左右按猫的解剖侧命名，right 为图左。
+耳外转估计量单位为弧度，其余为无量纲比例。AU109–110 和 AU118 使用相同的双侧脸颊相对鼻部高度：
+catFLW 图左点 33、34、43、47 和图右点 35、36、44、48（代码索引均减 1），
+分别求重心，以鼻点 13、14（代码 12、13）的中点为参考，将两侧相对高度相加。
+沿用眼间距归一化及面内旋转校正，纵轴向下为正，令 `d = 当前相对高度之和 - 中性相对高度之和`。
+AU109–110 返回 `abs(min(d, 0))` 表示上提；AU118 返回 `max(d, 0)` 表示下降。
+耳前后仍使用二维投影高度代理。当前阶段用于
+验证公式，不宣称已经恢复准确 AU 强度。左右统一按画面命名：left/L 为图左，right/R 为图右。
+图左眼使用点 4、5、6、7，图右眼使用点 8、9、10、11；图左耳使用点 22–26，
+图右耳使用点 27–31。耳方向符号参数同样按画面左右解释。
 
 可用 `--input`、`--output-dir`、`--model-dir`、`--crop-margin` 更换输入输出及
 推理配置；耳前后方向符号通过 `--left-ear-pitch-sign`、`--right-ear-pitch-sign`

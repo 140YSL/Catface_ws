@@ -24,6 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'manual_correction = landmark2AU.manual_correction:main',
+            'smooth_landmark2au = landmark2AU.smooth_landmark2au:main',
         ],
     },
 )

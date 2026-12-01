@@ -7,10 +7,10 @@ import cv2
 
 
 # 配置区：修改以下常量后直接运行，无需传入命令行参数。
-VIDEO_PATH = '/home/ubuntu/Desktop/Catface_ws/cat_video/sim/simcat_au.mkv'
-START_TIME = 8.0  # 开始时间：秒数，也支持 '00:01:12.5' 格式。
+VIDEO_PATH = '/home/ubuntu/Desktop/Catface_ws/cat_video/sim/simcat_au_nofur.mkv'
+START_TIME = 4.5  # 开始时间：秒数，也支持 '00:01:12.5' 格式。
 FRAME_INTERVAL = 1.51  # 截帧间隔，单位：秒。
-OUTPUT_FOLDER_NAME = 'simcat_video_extra'  # 在视频所在目录下创建。
+OUTPUT_FOLDER_NAME = 'simcat_nofur_video_extra'  # 在视频所在目录下创建。
 
 
 # 与 au_player.py 中 AU_DESCRIPTIONS 的顺序一致。

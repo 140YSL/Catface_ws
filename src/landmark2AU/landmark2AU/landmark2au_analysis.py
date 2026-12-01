@@ -3,6 +3,7 @@
 
 Each AU directory contains AU_NAME-INTENSITY images. All groups use the same
 48 landmarks and four face-box corners from the shared zeroface.json.
+Left/right and L/R always refer to image sides (not the cat's anatomical sides).
 No intensity mapping, curve fitting, or per-curve rescaling is performed.
 """
 
@@ -59,7 +60,6 @@ def AU26_estimate(points, zeroface_points):
 
     两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
     """
-    return 0.0
     measurements = []
     for raw in (points, zeroface_points):
         raw = np.asarray(raw, dtype=np.float64)
@@ -67,9 +67,10 @@ def AU26_estimate(points, zeroface_points):
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
         # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
         # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
+        # 按画面左右命名；横轴仍从画面左侧指向画面右侧。
+        left = (raw[4] + raw[5]) / 2
+        right = (raw[8] + raw[9]) / 2
+        delta = right - left
         scale = np.linalg.norm(delta)
         if scale < 1e-6:
             raise ValueError('Degenerate interocular distance')
@@ -84,11 +85,13 @@ def AU26_estimate(points, zeroface_points):
 
 
 def AU109_110_estimate(points, zeroface_points):
-    """上唇点17相对鼻点12、13中点的高度：中性减当前后取正半轴。
+    """双侧脸颊相对鼻部高度之和：当前减中性，取负半轴后取绝对值。
+
+    与 AU118 使用相同几何计算：catFLW 图左33、34、43、47，图右35、36、44、48，
+    鼻部13、14，代码索引均减1。两侧各求重心，相对鼻部的纵向高度相加。
 
     两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
     """
-    return 0.0
     measurements = []
     for raw in (points, zeroface_points):
         raw = np.asarray(raw, dtype=np.float64)
@@ -96,9 +99,10 @@ def AU109_110_estimate(points, zeroface_points):
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
         # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
         # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
+        # 按画面左右命名；横轴仍从画面左侧指向画面右侧。
+        left = (raw[4] + raw[5]) / 2
+        right = (raw[8] + raw[9]) / 2
+        delta = right - left
         scale = np.linalg.norm(delta)
         if scale < 1e-6:
             raise ValueError('Degenerate interocular distance')
@@ -106,18 +110,24 @@ def AU109_110_estimate(points, zeroface_points):
         vertical = np.array([-horizontal[1], horizontal[0]])
         centered = raw - (left + right) / 2
         p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
-        nose = (p[12] + p[13]) / 2
-        measurements.append(p[17, 1] - nose[1])
+        nose = p[[12, 13, 14, 15, 44, 45]].mean(axis=0)
+        left_cheek = p[[32, 46]].mean(axis=0)
+        right_cheek = p[[34, 47]].mean(axis=0)
+        cheek_center = left_cheek + right_cheek
+        measurements.append(cheek_center[1] - 2 * nose[1])
     current, neutral = measurements
-    return float(max(neutral - current, 0))
+    return float(abs(min(current - neutral, 0)))
 
 
 def AU118_estimate(points, zeroface_points):
-    """当前候选为上唇下降：点17相对鼻高度，当前减中性后取正半轴。
+    """以双侧脸颊重心相对鼻部的下降作为候选特征，当前减中性取正半轴。
+
+    catFLW 图左点33、34、43、47，图右点35、36、44、48；代码索引均减1。
+    每侧四点求重心，相对鼻点13、14中点（代码12、13）的高度相加。
+    高度沿校正后向下的纵轴，以眼间距归一化；先相加再作中性差及截零。
 
     两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
     """
-    return 0.0
     measurements = []
     for raw in (points, zeroface_points):
         raw = np.asarray(raw, dtype=np.float64)
@@ -125,9 +135,10 @@ def AU118_estimate(points, zeroface_points):
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
         # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
         # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
+        # 按画面左右命名；横轴仍从画面左侧指向画面右侧。
+        left = (raw[4] + raw[5]) / 2
+        right = (raw[8] + raw[9]) / 2
+        delta = right - left
         scale = np.linalg.norm(delta)
         if scale < 1e-6:
             raise ValueError('Degenerate interocular distance')
@@ -135,8 +146,11 @@ def AU118_estimate(points, zeroface_points):
         vertical = np.array([-horizontal[1], horizontal[0]])
         centered = raw - (left + right) / 2
         p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
-        nose = (p[12] + p[13]) / 2
-        measurements.append(p[17, 1] - nose[1])
+        nose = p[[12, 13]].mean(axis=0)
+        left_cheek = p[[32, 33, 46]].mean(axis=0)
+        right_cheek = p[[34, 35, 47]].mean(axis=0)
+        cheek_center = (left_cheek + right_cheek) 
+        measurements.append(cheek_center[1] - 2*nose[1])
     current, neutral = measurements
     return float(max(current - neutral, 0))
 
@@ -146,6 +160,7 @@ def AU143_estimate(points, zeroface_points, side):
 
     两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
     """
+    # side 为画面方向：left/L 为图片左侧，right/R 为图片右侧。
     if side not in ('left', 'right'):
         raise ValueError('side must be left or right')
     measurements = []
@@ -155,9 +170,10 @@ def AU143_estimate(points, zeroface_points, side):
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
         # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
         # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
+        # 按画面左右命名；横轴仍从画面左侧指向画面右侧。
+        left = (raw[4] + raw[5]) / 2
+        right = (raw[8] + raw[9]) / 2
+        delta = right - left
         scale = np.linalg.norm(delta)
         if scale < 1e-6:
             raise ValueError('Degenerate interocular distance')
@@ -166,7 +182,7 @@ def AU143_estimate(points, zeroface_points, side):
         centered = raw - (left + right) / 2
         p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
         outer, inner, upper, lower = {
-            'right': (4, 5, 6, 7), 'left': (8, 9, 10, 11),
+            'left': (4, 5, 6, 7), 'right': (8, 9, 10, 11),
         }[side]
         axis = p[inner] - p[outer]
         width = np.linalg.norm(axis)
@@ -181,115 +197,208 @@ def AU143_estimate(points, zeroface_points, side):
 
 
 def EAD101_estimate(points, zeroface_points, side, pitch_sign=1):
-    """耳尖相对耳根的投影高度/耳根宽度，中性减当前乘方向符号后取正半轴。
+    """向前俯仰：耳高相对中性缩短，且耳尖相对耳根向面部中轴移动。
 
-    两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
+    独立对齐两份原图(52, 2)点集，返回无量纲耳高缩短率，不映射0–5。
+    中性耳根中点到耳尖定义纵轴；其画面内垂线近似俯仰轴。面部多点
+    相似对齐仅补偿平移、缩放和面内旋转，不能恢复真实三维俯仰角。
     """
-    return 0.0
+    # 左右均指画面方向；pitch_sign=-1 可交换前后方向解释。
     if side not in ('left', 'right'):
         raise ValueError('side must be left or right')
     if pitch_sign not in (-1, 1):
         raise ValueError('pitch_sign must be +1 or -1')
-    measurements = []
-    for raw in (points, zeroface_points):
-        raw = np.asarray(raw, dtype=np.float64)
+    current = np.asarray(points, dtype=np.float64)
+    neutral = np.asarray(zeroface_points, dtype=np.float64)
+    for raw in (current, neutral):
         if raw.shape != (52, 2) or not np.isfinite(raw).all():
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
-        # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
-        # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
-        scale = np.linalg.norm(delta)
-        if scale < 1e-6:
-            raise ValueError('Degenerate interocular distance')
-        horizontal = delta / scale
-        vertical = np.array([-horizontal[1], horizontal[0]])
-        centered = raw - (left + right) / 2
-        p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
-        a, tip, b = {'right': (22, 24, 26), 'left': (27, 29, 31)}[side]
-        base = (p[a] + p[b]) / 2
-        vector = p[tip] - base
-        width = np.linalg.norm(p[a] - p[b])
-        if width < 1e-6:
-            raise ValueError('Degenerate ear base width')
-        measurements.append(-vector[1] / width)
-    current, neutral = measurements
-    return float(max((neutral - current) * pitch_sign, 0))
+
+    # 以眼角和鼻部多点最小二乘拟合保向相似变换，当前脸对齐中性脸。
+    # 排除眼睑、嘴部及耳部点，避免目标耳动作影响对齐；不校正三维头姿。
+    anchors = [4, 5, 8, 9, 12, 13, 14, 15, 44, 45]
+    source_center = current[anchors].mean(axis=0)
+    target_center = neutral[anchors].mean(axis=0)
+    source = current[anchors] - source_center
+    target = neutral[anchors] - target_center
+    source_energy = np.sum(source * source)
+    target_energy = np.sum(target * target)
+    if source_energy < 1e-12 or target_energy < 1e-12:
+        raise ValueError('Degenerate facial alignment landmarks')
+    left, singular, right = np.linalg.svd(source.T @ target)
+    if singular[1] <= 1e-8 * singular[0]:
+        raise ValueError('Degenerate facial alignment geometry')
+    correction = np.ones(2)
+    if np.linalg.det(left @ right) < 0:
+        correction[-1] = -1
+    rotation = (left * correction) @ right
+    scale = np.sum(singular * correction) / source_energy
+    if scale <= 1e-12:
+        raise ValueError('Degenerate facial alignment scale')
+    aligned = (current - source_center) @ rotation * scale + target_center
+
+    # 中性鼻轴确定内外方向，中性耳纵轴为估计俯仰轴的垂线。
+    nose_upper = (neutral[12] + neutral[13]) / 2
+    nose_lower = (neutral[44] + neutral[45]) / 2
+    nose_axis = nose_lower - nose_upper
+    nose_length = np.linalg.norm(nose_axis)
+    if nose_length < 1e-6:
+        raise ValueError('Degenerate neutral nasal midline')
+    horizontal = np.array([nose_axis[1], -nose_axis[0]]) / nose_length
+    eye_distance = np.linalg.norm((neutral[8] + neutral[9]
+                                  - neutral[4] - neutral[5]) / 2)
+    if eye_distance < 1e-6:
+        raise ValueError('Degenerate neutral interocular distance')
+    a, tip, b, inward_sign = {
+        'left': (22, 24, 26, 1), 'right': (27, 29, 31, -1),
+    }[side]
+    neutral_vector = neutral[tip] - (neutral[a] + neutral[b]) / 2
+    current_vector = aligned[tip] - (aligned[a] + aligned[b]) / 2
+    neutral_height = np.linalg.norm(neutral_vector)
+    if neutral_height < 1e-6:
+        raise ValueError('Degenerate neutral ear axis')
+    ear_axis = neutral_vector / neutral_height
+    current_height = abs(current_vector @ ear_axis)
+    shortening = max(1 - current_height / neutral_height, 0)
+    inward = (inward_sign * pitch_sign
+              * ((current_vector - neutral_vector) @ horizontal) / eye_distance)
+    # 位移小于中性眼间距1%时不判前后，减少关键点抖动造成的切换。
+    direction_tolerance = 0.01
+    return float(shortening if inward > direction_tolerance else 0)
 
 
 def EAD104_estimate(points, zeroface_points, side):
-    """耳根中点到耳尖相对面部竖轴的外倾角（弧度），当前减中性。
+    """鼻部中轴校正后，耳廓点对沿中性耳轴垂线的平均相对缩短率。
 
     两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
+    鼻轴由上缘12、13中点指向下缘44、45中点；中性耳轴由耳根中点
+    指向耳尖，作为三维旋转轴的二维近似。在鼻轴坐标系内固定此轴的
+    位置和角度，相当于随当前鼻轴平移、旋转，并按眼间距缩放迁移。
+    左耳使用23–25、22–26，右耳使用28–30、27–31；先分别计算相对
+    中性投影宽度的缩短率，再平均并截零。返回无量纲比例，不是弧度，
+    不恢复真实三维旋转角；对中性后先增宽的弱动作可能返回零。
     """
-    return 0.0
+    # side 为画面方向：left/L 为图片左侧，right/R 为图片右侧。
     if side not in ('left', 'right'):
         raise ValueError('side must be left or right')
-    measurements = []
+    normalized = []
     for raw in (points, zeroface_points):
         raw = np.asarray(raw, dtype=np.float64)
         if raw.shape != (52, 2) or not np.isfinite(raw).all():
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
-        # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
-        # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
+        # 眼间距只用于尺度归一化；轴的方向完全由鼻部确定。
+        left = (raw[4] + raw[5]) / 2
+        right = (raw[8] + raw[9]) / 2
+        delta = right - left
         scale = np.linalg.norm(delta)
         if scale < 1e-6:
             raise ValueError('Degenerate interocular distance')
-        horizontal = delta / scale
-        vertical = np.array([-horizontal[1], horizontal[0]])
-        centered = raw - (left + right) / 2
+        nose_upper = (raw[12] + raw[13]) / 2
+        nose_lower = (raw[44] + raw[45]) / 2
+        nose_axis = nose_lower - nose_upper
+        nose_length = np.linalg.norm(nose_axis)
+        if nose_length < 1e-6:
+            raise ValueError('Degenerate nasal midline')
+        vertical = nose_axis / nose_length
+        horizontal = np.array([vertical[1], -vertical[0]])
+        centered = raw - (nose_upper + nose_lower) / 2
         p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
-        a, tip, b, sign = {
-            'right': (22, 24, 26, -1), 'left': (27, 29, 31, 1),
-        }[side]
-        base = (p[a] + p[b]) / 2
-        vector = p[tip] - base
-        measurements.append(np.arctan2(sign * vector[0], -vector[1]))
-    current, neutral = measurements
-    return float(current - neutral)
+        normalized.append(p)
+    current, neutral = normalized
+    a, tip, b, pairs = {
+        'left': (22, 24, 26, ((23, 25), (22, 26))),
+        'right': (27, 29, 31, ((28, 30), (27, 31))),
+    }[side]
+    # 中性鼻轴坐标系中的耳轴直线：base + t * axis。
+    # 当前点也转换到各自鼻轴坐标系，故可复用同一轴位置及夹角，
+    # 不随当前耳廓变形重新估计耳轴。点对宽度与轴线上原点的选择无关。
+    base = (neutral[a] + neutral[b]) / 2
+    axis = neutral[tip] - base
+    axis_length = np.linalg.norm(axis)
+    if axis_length < 1e-6:
+        raise ValueError('Degenerate neutral ear axis')
+    normal = np.array([-axis[1], axis[0]]) / axis_length
+    current_projection = (current - base) @ normal
+    neutral_projection = (neutral - base) @ normal
+    shortening = []
+    for i, j in pairs:
+        neutral_width = abs(neutral_projection[i] - neutral_projection[j])
+        if neutral_width < 1e-6:
+            raise ValueError('Degenerate neutral projected ear width')
+        current_width = abs(current_projection[i] - current_projection[j])
+        shortening.append(1 - current_width / neutral_width)
+    return float(max(np.mean(shortening), 0))
 
 
 def EAD106_estimate(points, zeroface_points, side, pitch_sign=1):
-    """耳尖相对耳根的投影高度/耳根宽度，当前减中性乘方向符号后取正半轴。
+    """向后俯仰：耳高相对中性缩短，且耳尖相对耳根远离面部中轴。
 
-    两份输入均为原图的 (52, 2) 点集，函数内完成全部几何及相对中性计算。
+    独立对齐两份原图(52, 2)点集，返回无量纲耳高缩短率，不映射0–5。
+    中性耳根中点到耳尖定义纵轴；其画面内垂线近似俯仰轴。面部多点
+    相似对齐仅补偿平移、缩放和面内旋转，不能恢复真实三维俯仰角。
     """
-
-    return 0.0
+    # 左右均指画面方向；pitch_sign=-1 可交换前后方向解释。
     if side not in ('left', 'right'):
         raise ValueError('side must be left or right')
     if pitch_sign not in (-1, 1):
         raise ValueError('pitch_sign must be +1 or -1')
-    measurements = []
-    for raw in (points, zeroface_points):
-        raw = np.asarray(raw, dtype=np.float64)
+    current = np.asarray(points, dtype=np.float64)
+    neutral = np.asarray(zeroface_points, dtype=np.float64)
+    for raw in (current, neutral):
         if raw.shape != (52, 2) or not np.isfinite(raw).all():
             raise ValueError('Expected 52 finite pixel points: landmarks 0–47, box TL/TR/BR/BL 48–51')
-        # 48–51 为脸框角点，保留输入供后续公式验证；当前公式不使用脸框。
-        # 每个 AU 独立对当前点和中性点执行相同坐标处理，不缓存中间特征。
-        right = (raw[4] + raw[5]) / 2
-        left = (raw[8] + raw[9]) / 2
-        delta = left - right
-        scale = np.linalg.norm(delta)
-        if scale < 1e-6:
-            raise ValueError('Degenerate interocular distance')
-        horizontal = delta / scale
-        vertical = np.array([-horizontal[1], horizontal[0]])
-        centered = raw - (left + right) / 2
-        p = np.stack((centered @ horizontal, centered @ vertical), axis=1) / scale
-        a, tip, b = {'right': (22, 24, 26), 'left': (27, 29, 31)}[side]
-        base = (p[a] + p[b]) / 2
-        vector = p[tip] - base
-        width = np.linalg.norm(p[a] - p[b])
-        if width < 1e-6:
-            raise ValueError('Degenerate ear base width')
-        measurements.append(-vector[1] / width)
-    current, neutral = measurements
-    return float(max((current - neutral) * pitch_sign, 0))
+
+    # 以眼角和鼻部多点最小二乘拟合保向相似变换，当前脸对齐中性脸。
+    # 排除眼睑、嘴部及耳部点，避免目标耳动作影响对齐；不校正三维头姿。
+    anchors = [4, 5, 8, 9, 12, 13, 14, 15, 44, 45]
+    source_center = current[anchors].mean(axis=0)
+    target_center = neutral[anchors].mean(axis=0)
+    source = current[anchors] - source_center
+    target = neutral[anchors] - target_center
+    source_energy = np.sum(source * source)
+    target_energy = np.sum(target * target)
+    if source_energy < 1e-12 or target_energy < 1e-12:
+        raise ValueError('Degenerate facial alignment landmarks')
+    left, singular, right = np.linalg.svd(source.T @ target)
+    if singular[1] <= 1e-8 * singular[0]:
+        raise ValueError('Degenerate facial alignment geometry')
+    correction = np.ones(2)
+    if np.linalg.det(left @ right) < 0:
+        correction[-1] = -1
+    rotation = (left * correction) @ right
+    scale = np.sum(singular * correction) / source_energy
+    if scale <= 1e-12:
+        raise ValueError('Degenerate facial alignment scale')
+    aligned = (current - source_center) @ rotation * scale + target_center
+
+    # 中性鼻轴确定内外方向，中性耳纵轴为估计俯仰轴的垂线。
+    nose_upper = (neutral[12] + neutral[13]) / 2
+    nose_lower = (neutral[44] + neutral[45]) / 2
+    nose_axis = nose_lower - nose_upper
+    nose_length = np.linalg.norm(nose_axis)
+    if nose_length < 1e-6:
+        raise ValueError('Degenerate neutral nasal midline')
+    horizontal = np.array([nose_axis[1], -nose_axis[0]]) / nose_length
+    eye_distance = np.linalg.norm((neutral[8] + neutral[9]
+                                  - neutral[4] - neutral[5]) / 2)
+    if eye_distance < 1e-6:
+        raise ValueError('Degenerate neutral interocular distance')
+    a, tip, b, inward_sign = {
+        'left': (22, 24, 26, 1), 'right': (27, 29, 31, -1),
+    }[side]
+    neutral_vector = neutral[tip] - (neutral[a] + neutral[b]) / 2
+    current_vector = aligned[tip] - (aligned[a] + aligned[b]) / 2
+    neutral_height = np.linalg.norm(neutral_vector)
+    if neutral_height < 1e-6:
+        raise ValueError('Degenerate neutral ear axis')
+    ear_axis = neutral_vector / neutral_height
+    current_height = abs(current_vector @ ear_axis)
+    shortening = max(1 - current_height / neutral_height, 0)
+    inward = (inward_sign * pitch_sign
+              * ((current_vector - neutral_vector) @ horizontal) / eye_distance)
+    # 位移小于中性眼间距1%时不判前后，减少关键点抖动造成的切换。
+    direction_tolerance = 0.01
+    return float(shortening if inward < -direction_tolerance else 0)
 
 
 def extract_motion(points, zeroface_points, ear_pitch_sign=None):
@@ -497,10 +606,10 @@ def analyze(source, output, model_dir=DEFAULT_MODEL_DIR, crop_margin=0.10,
         'landmark_order': 'Rows follow ascending filename intensity; each image has 52 pixel x,y points: landmarks 0-47, bbox TL/TR/BR/BL 48-51',
         'formula_notes': [
             'Each AU function independently compares current and neutral 52-point sets; baseline is not read or computed by the analysis pipeline.',
-            'Original formulas are retained. All geometric preprocessing, differences and half-wave operations are repeated within each AU function.',
+            'All geometric preprocessing, differences and half-wave operations are repeated within each AU function.',
             'Ear pitch is a signed 2D height proxy, not an identifiable 3D rotation.',
-            'AU118_estimate currently measures vertical lip descent, not directly protrusion.',
-            'Left/right are anatomical sides; right is image-left.',
+            'AU109-110 and AU118 use summed bilateral cheek heights relative to the nose midpoint: catFLW 33,34,43,47 and 35,36,44,48 (code indices minus one), nose 13,14, after interocular normalization. AU109-110 returns abs(min(current minus neutral, 0)); AU118 returns max(current minus neutral, 0).',
+            'Left/right and L/R refer to image sides: left eye 4-7, right eye 8-11; left ear 22-26, right ear 27-31.',
             'Face-box corners are passed to every estimator and saved, but the current formulas use facial landmarks only.',
             'estimate_range is max minus min for reporting only; never used for normalization.',
         ],
@@ -516,14 +625,18 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, default=SIM_DIRECTORY / 'simcat_video_extra')
     parser.add_argument('--output-dir', type=Path, default=SIM_DIRECTORY / 'landmark2au_analysis')
+    # parser.add_argument('--input', type=Path, default=SIM_DIRECTORY / 'simcat_nofur_video_extra')
+    # parser.add_argument('--output-dir', type=Path, default=SIM_DIRECTORY / 'landmark2au_nofur_analysis')
     parser.add_argument('--reference', type=Path, default=DEFAULT_REFERENCE)
     parser.add_argument('--cache', type=Path, help='Recognition JSON; default: INPUT sibling INPUT_NAME_landmarks.json')
     parser.add_argument('--overwrite', action=argparse.BooleanOptionalAction, default=True,
                         help='Replace derived plots and tables (default: enabled; cache is reused)')
     parser.add_argument('--model-dir', type=Path, default=DEFAULT_MODEL_DIR)
     parser.add_argument('--crop-margin', type=float, default=0.10)
-    parser.add_argument('--left-ear-pitch-sign', type=int, choices=(-1, 1), default=1)
-    parser.add_argument('--right-ear-pitch-sign', type=int, choices=(-1, 1), default=1)
+    parser.add_argument('--left-ear-pitch-sign', type=int, choices=(-1, 1), default=1,
+                        help='Pitch sign for the ear on the left side of the image')
+    parser.add_argument('--right-ear-pitch-sign', type=int, choices=(-1, 1), default=1,
+                        help='Pitch sign for the ear on the right side of the image')
     args = parser.parse_args(argv)
     try:
         analyze(args.input, args.output_dir, args.model_dir, args.crop_margin,

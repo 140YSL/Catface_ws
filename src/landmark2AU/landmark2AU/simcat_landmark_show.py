@@ -73,9 +73,9 @@ def generate(source, output, model_dir=DEFAULT_MODEL_DIR, crop_margin=0.10):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, default=SIM_DIRECTORY / 'simcat_video_extra')
+    parser.add_argument('--input', type=Path, default=SIM_DIRECTORY / 'simcat_nofur_video_extra')
     parser.add_argument('--output-dir', type=Path,
-                        default=SIM_DIRECTORY / 'simcat_video_extra_landmark')
+                        default=SIM_DIRECTORY / 'simcat_nofur_video_extra_landmark')
     parser.add_argument('--model-dir', type=Path, default=DEFAULT_MODEL_DIR)
     parser.add_argument('--crop-margin', type=float, default=0.10)
     args = parser.parse_args(argv)

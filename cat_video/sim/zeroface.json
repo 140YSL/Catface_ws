@@ -1,16 +1,6 @@
 {
   "source": "/home/ubuntu/Desktop/Catface_ws/cat_video/sim/zeroface.png",
   "reference_type": "manually_selected_neutral_image",
-  "baseline": {
-    "right_eye_open": 0.8908154454535391,
-    "left_eye_open": 0.7732298405980308,
-    "right_ear_angle": 0.5522561458086038,
-    "right_ear_height": 0.9024169976843781,
-    "left_ear_angle": 0.5882144056418794,
-    "left_ear_height": 0.9988301870014764,
-    "lip_height": 0.33375928103321073,
-    "jaw_height": 0.509054939441102
-  },
   "normalization": "extract_geometry in landmark2au_analysis.py: local eye width; interocular scale and roll alignment; local ear base width. No yaw/pitch compensation.",
   "warning": "Neutral semantics are supplied by the user, not verified by the model. Check predicted landmarks manually.",
   "reference_image": {

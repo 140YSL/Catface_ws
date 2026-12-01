@@ -1,5 +1,27 @@
 # Landmark AU 估计量实验
 
+## 视频逐帧转换为 AU 强度
+
+编辑 `landmark2AU/change_landmark2AU.py` 顶部常量区的 `VIDEO_PATH`、
+`CURVES_PATH`、`ZEROFACE_PATH` 及模型路径，然后运行：
+
+```bash
+/home/ubuntu/miniconda3/envs/cat_video_process/bin/python src/landmark2AU/landmark2AU/change_landmark2AU.py
+```
+
+不使用命令行参数。每帧复用 `realcat_landmark_generate.py` 模型管道获得原图
+48 点与脸框 4 点，直接调用 `landmark2au_analysis.py` 中的估计公式，再反查
+`config/landmark2au_curves.npy`。曲线须严格递增或递减，使用分段线性反插值；
+估计值超出标定范围时取端点强度。AU 顺序与曲线编辑器一致，不重新拟合或平滑。
+
+仅在视频同目录生成同名 `.npz`（例如 `seedance_test.mp4` 对应
+`seedance_test.npz`），不创建输出目录、CSV 或图片。格式与 `au_tagger` 一致：
+`frame_indices`、`time`、`au_names`、`au_descriptions` 及以各 AU 名称为键的
+一维强度数组，其中使用 `AU109+110`。保存计算得到的连续强度，不做量化；
+缺失预测保留为 NaN，不阻止导出。时间轴使用帧号/FPS，
+不对变帧率视频做时间重采样。默认不覆盖结果，可设置 `OVERWRITE=True`。
+`MAX_FRAMES=0` 处理完整视频，正整数可用于短片段检查。
+
 ## 关键点人工修正
 
 ```bash
@@ -114,12 +136,14 @@ AU109–110 返回 `abs(min(d, 0))` 表示上提；AU118 返回 `max(d, 0)` 表�
 指定（默认 +1）。默认重绘同名估计量图片、CSV 和分析元数据，并复用识别缓存；
 `--no-overwrite` 可禁止覆盖非空输出目录。
 
-## 中性脸生成脚本的兼容性
+## 中性脸参考生成
 
-`calculate_zeroface.py` 保持原样。为使其现有调用继续工作，分析脚本保留旧接口
-`extract_geometry(points)`，仍返回原有 8 项几何测量值，仅供该生成脚本使用。
-它不调用新的 AU 估计函数，也不参与上述 AU 分析链路。生成脚本即使仍保存
-`baseline`，分析时也只读取中性脸原始关键点和脸框。
+`calculate_zeroface.py` 直接复用模型管道，不再依赖分析脚本或计算 `baseline`。
+生成与 `zeroface.json` 一致的嵌套结构，在 `reference_image` 中保存
+`landmarks_px`（48 点）、`bbox_xyxy_px` 和 `bbox_corners_px`（左上、右上、
+右下、左下），全部为原图像素坐标，同时保留图片、裁剪和模型来源信息。
+输出为输入图片同名的 `.json`，已有文件不会覆盖；通过顶部
+`NEUTRAL_IMAGE_PATH` 或 `--image` 指定图片。
 
 ## 运行环境与视频关键点
 

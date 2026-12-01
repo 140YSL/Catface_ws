@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Measure a manually selected neutral image and export an AU baseline config."""
+"""Export 48 landmarks and four face-box corners from a neutral image."""
 
 from pathlib import Path
 
 # 修改此处为人工确认全部 AU=0 的中性脸正面图像（Python 常量）。
-NEUTRAL_IMAGE_PATH = Path('/home/ubuntu/Desktop/Catface_ws/cat_video/sim/zeroface.png')
+NEUTRAL_IMAGE_PATH = Path('/home/ubuntu/Desktop/Catface_ws/cat_video/test/zeroface_seedance.png')
 # 与视频提取器保持相同的模型和裁剪参数。
 MODEL_DIRECTORY = None  # None: use cat-landmark-portable/models
 CROP_MARGIN = 0.10
@@ -17,10 +17,8 @@ import cv2
 import numpy as np
 
 if __package__:
-    from .landmark2au_analysis import extract_geometry
     from .realcat_landmark_generate import DEFAULT_MODEL_DIR, load_pipeline, predict
 else:
-    from landmark2au_analysis import extract_geometry
     from realcat_landmark_generate import DEFAULT_MODEL_DIR, load_pipeline, predict
 
 
@@ -34,13 +32,13 @@ def sha256(path):
 
 
 def calculate(image_path, model_dir=None, crop_margin=CROP_MARGIN):
-    """Export eight individual neutral-face geometry measurements, without intensity mapping."""
+    """Export original pixel coordinates and provenance, without baseline computation."""
     image_path = Path(image_path).expanduser().resolve()
     output = image_path.with_suffix('.json')
     if not image_path.is_file():
         raise FileNotFoundError(f'Neutral image does not exist: {image_path}; set NEUTRAL_IMAGE_PATH')
     if output.exists():
-        raise FileExistsError(f'Refusing to overwrite existing calibration: {output}')
+        raise FileExistsError(f'Refusing to overwrite existing neutral reference: {output}')
     if not 0 <= crop_margin <= 1:
         raise ValueError('crop_margin must be between 0 and 1')
     model_dir = Path(model_dir or DEFAULT_MODEL_DIR).expanduser().resolve()
@@ -57,19 +55,18 @@ def calculate(image_path, model_dir=None, crop_margin=CROP_MARGIN):
     bbox, crop, points = predict(
         frame, pipeline.TFLiteRunner(bbox_model),
         pipeline.TFLiteRunner(landmark_model), pipeline, crop_margin)
-    # Video NPY coordinates are float64; match that arithmetic exactly.
+    # Preserve original-image pixel coordinates; no geometry normalization.
     points = np.asarray(points, dtype=np.float64)
-    geometry = extract_geometry(points[None, :, :])
-    baseline = {name: float(values[0]) for name, values in geometry.items()}
-    if not all(np.isfinite(value) for value in baseline.values()):
-        raise ValueError('Degenerate/non-finite neutral landmarks; check the selected image')
-    if any(baseline[f'{side}_eye_open'] <= 1e-6 for side in ('left', 'right')):
-        raise ValueError('Neutral reference must have visible, open eyes')
+    bbox = np.asarray(bbox, dtype=np.float64)
+    if points.shape != (48, 2) or not np.isfinite(points).all():
+        raise ValueError('Expected 48 finite landmark pixel coordinates')
+    if (bbox.shape != (4,) or not np.isfinite(bbox).all()
+            or bbox[2] <= bbox[0] or bbox[3] <= bbox[1]):
+        raise ValueError('Expected a finite face box [x1, y1, x2, y2] with positive size')
     metadata = {
         'source': str(image_path),
         'reference_type': 'manually_selected_neutral_image',
-        'baseline': baseline,
-        'normalization': 'extract_geometry in landmark2au_analysis.py: local eye width; interocular scale and roll alignment; local ear base width. No yaw/pitch compensation.',
+        'normalization': 'None. Landmarks and face-box corners are stored in original-image pixel coordinates.',
         'warning': 'Neutral semantics are supplied by the user, not verified by the model. Check predicted landmarks manually.',
         'reference_image': {
             'sha256': sha256(image_path),
@@ -94,7 +91,7 @@ def calculate(image_path, model_dir=None, crop_margin=CROP_MARGIN):
         json.dump(metadata, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write('\n')
     print(f'Saved neutral reference: {output}')
-    print(json.dumps(baseline, ensure_ascii=False, indent=2))
+    print('Saved 48 landmarks and 4 face-box corners in original-image pixels; no baseline computed.')
     print('Use: python landmark2au_analysis.py --reference "'+str(output)+'"')
     return output
 

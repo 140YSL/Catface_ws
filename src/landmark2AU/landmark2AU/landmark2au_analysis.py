@@ -429,6 +429,7 @@ def extract_motion(points, zeroface_points, ear_pitch_sign=None):
                 EAD106_estimate(current_points, zeroface_points, side, signs.get(side, 1)))
     return {name: np.asarray(values, dtype=np.float64) for name, values in estimates.items()}
 
+
 def load_reference(path):
     """只读取参考图 48 点和脸框；忽略 JSON 中的 baseline。"""
     path = Path(path).expanduser().resolve()

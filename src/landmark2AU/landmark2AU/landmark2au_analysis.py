@@ -197,7 +197,7 @@ def AU143_estimate(points, zeroface_points, side):
 
 
 def EAD101_estimate(points, zeroface_points, side, pitch_sign=1):
-    """向前俯仰：耳高相对中性缩短，且耳尖相对耳根向面部中轴移动。
+    """向前俯仰：耳高相对中性缩短，默认耳尖相对耳根远离面部中轴。
 
     独立对齐两份原图(52, 2)点集，返回无量纲耳高缩短率，不映射0–5。
     中性耳根中点到耳尖定义纵轴；其画面内垂线近似俯仰轴。面部多点
@@ -262,9 +262,9 @@ def EAD101_estimate(points, zeroface_points, side, pitch_sign=1):
     shortening = max(1 - current_height / neutral_height, 0)
     inward = (inward_sign * pitch_sign
               * ((current_vector - neutral_vector) @ horizontal) / eye_distance)
-    # 位移小于中性眼间距1%时不判前后，减少关键点抖动造成的切换。
-    direction_tolerance = 0.01
-    return float(shortening if inward > direction_tolerance else 0)
+    # 位移不超过中性眼间距5%时不判前后，减少关键点抖动造成的切换。
+    direction_tolerance = 0.025
+    return float(shortening if inward < -direction_tolerance else 0)
 
 
 def EAD104_estimate(points, zeroface_points, side):
@@ -331,7 +331,7 @@ def EAD104_estimate(points, zeroface_points, side):
 
 
 def EAD106_estimate(points, zeroface_points, side, pitch_sign=1):
-    """向后俯仰：耳高相对中性缩短，且耳尖相对耳根远离面部中轴。
+    """向后俯仰：耳高相对中性缩短，默认耳尖相对耳根向面部中轴移动。
 
     独立对齐两份原图(52, 2)点集，返回无量纲耳高缩短率，不映射0–5。
     中性耳根中点到耳尖定义纵轴；其画面内垂线近似俯仰轴。面部多点
@@ -396,9 +396,9 @@ def EAD106_estimate(points, zeroface_points, side, pitch_sign=1):
     shortening = max(1 - current_height / neutral_height, 0)
     inward = (inward_sign * pitch_sign
               * ((current_vector - neutral_vector) @ horizontal) / eye_distance)
-    # 位移小于中性眼间距1%时不判前后，减少关键点抖动造成的切换。
-    direction_tolerance = 0.01
-    return float(shortening if inward < -direction_tolerance else 0)
+    # 位移不超过中性眼间距5%时不判前后，减少关键点抖动造成的切换。
+    direction_tolerance = 0.05
+    return float(shortening if inward > direction_tolerance else 0)
 
 
 def extract_motion(points, zeroface_points, ear_pitch_sign=None):

@@ -23,6 +23,12 @@ AU_NAMES = (
     'LEAD106', 'READ106', 'AU109-110', 'AU26', 'AU118',
 )
 SYMMETRY = {0: 1, 1: 0, 2: 3, 3: 2, 4: 5, 5: 4, 6: 7, 7: 6}
+# Compensate simulated ear pitch direction in the editor only: keep each AU's
+# image group and intensity, but read the opposite pitch estimator column.
+CONTROL_ESTIMATORS = {
+    'LEAD101': 'LEAD106', 'READ101': 'READ106',
+    'LEAD106': 'LEAD101', 'READ106': 'READ101',
+}
 CONTROL_X = np.arange(26, dtype=np.float64) / 5
 CURVE_X = np.arange(501, dtype=np.float64) / 100
 WORKSPACE = Path(__file__).resolve().parents[3]
@@ -31,7 +37,7 @@ DEFAULT_NPY = Path(__file__).resolve().parent.parent / 'config/landmark2au_curve
 
 
 def read_csv_controls(path):
-    """Read each AU's own labeled group and matching estimator column once."""
+    """Read each AU's image group, swapping only ear pitch estimator columns."""
     controls = np.full((len(AU_NAMES), len(CONTROL_X)), np.nan)
     groups = {('AU109+110' if name == 'AU109-110' else name): i
               for i, name in enumerate(AU_NAMES)}
@@ -45,9 +51,10 @@ def read_csv_controls(path):
             if row['au'] not in groups:
                 continue
             index = groups[row['au']]
+            estimator = CONTROL_ESTIMATORS.get(AU_NAMES[index], AU_NAMES[index])
             try:
                 intensity = float(row['intensity'])
-                value = float(row[AU_NAMES[index] + '_estimate'])
+                value = float(row[estimator + '_estimate'])
             except (TypeError, ValueError) as error:
                 raise ValueError(f'CSV line {line}: invalid intensity/estimate') from error
             if not np.isfinite([intensity, value]).all():
@@ -284,7 +291,9 @@ class CurveEditor:
         self.refresh(rescale=True)
         other = SYMMETRY.get(index)
         partner = AU_NAMES[other] if other is not None else '无'
-        self.message(f'当前：{AU_NAMES[index]}；对称动作：{partner}；控制点仅上下拖动，蓝线不可拖动')
+        estimator = CONTROL_ESTIMATORS.get(AU_NAMES[index], AU_NAMES[index])
+        self.message(f'图片组：{AU_NAMES[index]}；估计列：{estimator}_estimate；对称动作：{partner}；'
+                     '控制点仅上下拖动，蓝线不可拖动')
 
     def on_press(self, event):
         """Pick a control within 12 display pixels; ignore toolbar pan/zoom."""

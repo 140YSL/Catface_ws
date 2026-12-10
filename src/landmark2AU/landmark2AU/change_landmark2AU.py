@@ -136,7 +136,7 @@ def save_au_npz(path, times, intensities):
 def run():
     """执行配置指定的视频；每个解码帧都独立调用模型。"""
     video_path = Path(VIDEO_PATH).expanduser().resolve()
-    output = video_path.with_suffix('.npz')
+    output = video_path.with_name(video_path.stem + '_auto.npz')
     curves_path = Path(CURVES_PATH).expanduser().resolve()
     reference_path = Path(ZEROFACE_PATH).expanduser().resolve()
     bbox_model = Path(BBOX_MODEL_PATH).expanduser().resolve()

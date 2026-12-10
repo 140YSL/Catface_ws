@@ -85,7 +85,7 @@ python src/landmark2AU/landmark2AU/landmark2au_analysis.py
 ```
 
 默认读取 `cat_video/sim/simcat_video_extra/<AU>/<AU>-<强度>.png`，统一使用
-`cat_video/sim/zeroface.json` 中 `reference_image.landmarks_px` 和
+`cat_video/sim/zeroface.json` 中iiiiiiiince_image.landmarks_px` 和
 `reference_image.bbox_xyxy_px` 构建中性脸点集。不读取 JSON 中的 `baseline`，
 也不从各分组的强度 0 图片生成参考值。`--reference` 可指定另一份参考文件。
 

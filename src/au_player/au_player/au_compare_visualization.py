@@ -19,8 +19,8 @@ else:
 
 
 DATA_DIRECTORY = (Path(__file__).resolve().parent / "../../../cat_video/test").resolve()
-NPZ_PATH_1 = DATA_DIRECTORY / "seedance_test.npz"
-NPZ_PATH_2 = DATA_DIRECTORY / "seedance_test_manual.npz"
+NPZ_PATH_1 = DATA_DIRECTORY / "seedance_test2_auto.npz"
+NPZ_PATH_2 = DATA_DIRECTORY / "seedance_test2_manual.npz"
 
 
 def load_comparison_data(path):

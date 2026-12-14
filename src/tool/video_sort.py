@@ -22,7 +22,7 @@ EXTENSIONS = {'.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.mpg', '.mpeg', 
 
 
 VIDEO_ROOT = (Path(__file__).resolve().parent / '../../cat_video').resolve()
-DEFAULT_FOLDER = VIDEO_ROOT / 'final'
+DEFAULT_FOLDER = VIDEO_ROOT / 'organized_real/enjoy'
 ORGANIZED_FOLDER = VIDEO_ROOT / 'organized'
 CATEGORIES = (
     ('放松/满足/愉悦', 'enjoy'),

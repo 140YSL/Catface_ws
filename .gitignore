@@ -9,6 +9,7 @@ cat_video/raw_real/
 cat_video/temp_real/
 cat_video/sim/
 src/cat-landmark-portable
+src/diffusion_model/checkpoints/
 *.zip
 *.onnx
 *.mkv

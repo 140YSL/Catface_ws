@@ -19,7 +19,7 @@ else:
 
 
 # ================= 用户配置（修改这里，不使用命令行参数） =================
-VIDEO_DIRECTORY = single.WORKSPACE / 'cat_video/organized_real/enjoy'
+VIDEO_DIRECTORY = single.WORKSPACE / 'cat_video/organized_real/excited'
 RECURSIVE = False  # True 同时遍历所有子文件夹，结果保存在各视频旁
 CONTINUE_ON_ERROR = True  # 单个视频失败后继续；最终仍返回非零退出码
 VIDEO_SUFFIXES = {'.mp4', '.mov', '.avi', '.mkv', '.m4v', '.webm', '.mpg', '.mpeg'}

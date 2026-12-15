@@ -22,6 +22,24 @@
 不对变帧率视频做时间重采样。默认不覆盖结果，可设置 `OVERWRITE=True`。
 `MAX_FRAMES=0` 处理完整视频，正整数可用于短片段检查。
 
+## 视频文件夹批量转换为 AU 强度
+
+编辑 `landmark2AU/change_landmark2AU_batch.py` 顶部的 `VIDEO_DIRECTORY`，然后运行：
+
+```bash
+/home/ubuntu/miniconda3/envs/cat_video_process/bin/python src/landmark2AU/landmark2AU/change_landmark2AU_batch.py
+```
+
+默认处理目录直属视频，扩展名不区分大小写；`RECURSIVE=True` 可包含全部子目录。
+每个视频旁保存 `<视频名>_auto.npz`，例如 `4.mp4` 对应 `4_auto.npz`，
+每个视频的帧号和时间从零开始。整批只加载一次模型、中性脸和标定曲线，
+逐帧预测、AU 计算、反插值、NaN 保留及 NPZ 字段均复用单视频脚本的流程。
+模型路径、裁剪、耳部方向、FPS 回退、`MAX_FRAMES`、进度间隔及 `OVERWRITE`
+沿用 `change_landmark2AU.py` 的顶部配置；`MAX_FRAMES` 分别作用于每个视频。
+`OVERWRITE=False` 时跳过已有输出；同目录中同名不同扩展名视频导致输出名冲突时，
+在推理前报错。默认单个视频失败后继续处理其余视频，并在末尾汇总结果，
+有失败时退出码为 1；`CONTINUE_ON_ERROR=False` 可在首次视频失败时停止。
+
 ## 关键点人工修正
 
 ```bash

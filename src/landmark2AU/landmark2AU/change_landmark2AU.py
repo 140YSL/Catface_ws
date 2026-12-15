@@ -20,9 +20,10 @@ else:
 
 # ================= 用户配置（修改这里，不使用命令行参数） =================
 WORKSPACE = PROJECT_SRC.parent
-VIDEO_PATH = WORKSPACE / 'cat_video/test/seedance_test2.mp4'
+VIDEO_PATH = WORKSPACE / 'cat_video/organized_real/drowsy/1.mp4'
 CURVES_PATH = PROJECT_SRC / 'landmark2AU/config/landmark2au_curves.npy'
-ZEROFACE_PATH = WORKSPACE / 'cat_video/test/zeroface_seedance.json'
+# ZEROFACE_PATH = WORKSPACE / 'cat_video/test/zeroface_seedance.json'
+ZEROFACE_PATH = WORKSPACE / 'src/landmark2AU/config/real_cat_kuangdang.json'
 MODEL_DIR = DEFAULT_MODEL_DIR
 BBOX_MODEL_PATH = MODEL_DIR / 'cat_face_localizer.tflite'
 LANDMARK_MODEL_PATH = MODEL_DIR / 'cat_face_landmarks_full.tflite'

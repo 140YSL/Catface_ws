@@ -4,7 +4,8 @@
 from pathlib import Path
 
 # 修改此处为人工确认全部 AU=0 的中性脸正面图像（Python 常量）。
-NEUTRAL_IMAGE_PATH = Path('/home/ubuntu/Desktop/Catface_ws/cat_video/test/zeroface_seedance.png')
+# NEUTRAL_IMAGE_PATH = Path('/home/ubuntu/Desktop/Catface_ws/cat_video/test/zeroface_seedance.png')
+NEUTRAL_IMAGE_PATH = Path('/home/ubuntu/Desktop/Catface_ws/src/landmark2AU/config/real_cat_kuangdang.jpeg')
 # 与视频提取器保持相同的模型和裁剪参数。
 MODEL_DIRECTORY = None  # None: use cat-landmark-portable/models
 CROP_MARGIN = 0.10

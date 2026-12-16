@@ -56,6 +56,34 @@ python sample.py --scenario excited --num 4   # 生成 4 条曲线
 - `COND_DROPOUT_PROB = 0.15` — classifier-free guidance 训练时的条件丢弃概率
 - `GUIDANCE_SCALE = 2.0` — 采样时的条件引导强度
 
+## 组合损失
+
+训练和验证使用同一个总损失：
+
+```text
+x0_pred = (x_t - sqrt(1-alpha_bar_t) * pred) / sqrt(alpha_bar_t)
+w(t) = min(1, LOSS_AUX_MAX_AMPLIFICATION * alpha_bar_t / (1-alpha_bar_t))
+L_noise = mean((pred - noise)^2)
+L_recon = mean_over_windows(w(t) * mean((x0_pred - x0)^2))
+L_delta = mean_over_windows(w(t) * mean((diff(x0_pred) - diff(x0))^2))
+L_total = 1.0 * L_noise + 0.1 * L_recon + 0.2 * L_delta
+```
+
+`diff` 沿帧时间轴计算相邻帧差值，不除以帧间时间；所有曲线使用
+归一化后的强度，还原结果在计算损失前不裁剪、不截断梯度。
+差分项匹配真实动作的变化，不要求真实动作保持不变。
+
+初始系数在 `config.py` 的 `LOSS_NOISE_WEIGHT`、`LOSS_RECON_WEIGHT`、
+`LOSS_DELTA_WEIGHT` 中调整。`LOSS_AUX_MAX_AMPLIFICATION = 1.0` 限制高噪声
+时间步对辅助损失的放大：在当前噪声预测参数化下，
+`L_recon` 对噪声误差的逐窗口有效权重为 `min((1-alpha_bar)/alpha_bar, 1)`。
+系数是训练起点，需要结合生成曲线和验证表现调整。
+
+日志中的 `weighted contributions` 显示三项乘上系数后的贡献，三者相加
+等于对应的 train/val 总损失。检查点保存总损失历史 `history` 和分项历史
+`loss_components`；后者的 `recon`、`delta` 已乘 `w(t)`，尚未乘各自系数。
+loss 图绘制的是 train/val 总损失及其滑动平均。
+
 ## 扩展到完整模型（11 种情景，每种 50+ 段视频）
 
 1. 将新情景文件夹放入任一数据根目录即可，无需改代码，

@@ -49,13 +49,19 @@ def main():
 
     diffusion = GaussianDiffusion(device)
     optim = torch.optim.AdamW(model.parameters(), lr=cfg.LR)
+    print(f"[train] loss weights (noise/recon/delta): "
+          f"{cfg.LOSS_NOISE_WEIGHT}/{cfg.LOSS_RECON_WEIGHT}/{cfg.LOSS_DELTA_WEIGHT}; "
+          f"aux max amplification: {cfg.LOSS_AUX_MAX_AMPLIFICATION}")
 
     history = {"epoch": [], "train": [], "val": []}
+    component_history = {split: {k: [] for k in ("noise", "recon", "delta")}
+                         for split in ("train", "val")}
     for epoch in range(1, cfg.EPOCHS + 1):
         model.train()
         losses = []
+        component_losses = []
         for batch in train_loader:
-            loss = diffusion.training_loss(model, batch)
+            loss, components = diffusion.training_loss(model, batch, return_components=True)
             optim.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.GRAD_CLIP)
@@ -64,17 +70,29 @@ def main():
                 for p_ema, p in zip(ema_model.parameters(), model.parameters()):
                     p_ema.mul_(cfg.EMA_DECAY).add_(p, alpha=1 - cfg.EMA_DECAY)
             losses.append(loss.item())
+            component_losses.append(components)
 
         do_save = epoch % cfg.SAVE_EVERY == 0 or epoch == cfg.EPOCHS
         model.eval()
         train_loss = float(np.mean(losses))
-        val_loss = evaluate_val(model, diffusion, val_loader)
+        train_components = {k: float(np.mean([c[k] for c in component_losses]))
+                            for k in ("noise", "recon", "delta")}
+        val_loss, val_components = evaluate_val(model, diffusion, val_loader,
+                                               return_components=True)
         history["epoch"].append(epoch)
         history["train"].append(train_loss)
         history["val"].append(val_loss)
+        for split, components in (("train", train_components), ("val", val_components)):
+            for k, value in components.items():
+                component_history[split][k].append(value)
         if epoch % cfg.LOG_EVERY == 0 or epoch == 1:
             print(f"[train] epoch {epoch:5d}  "
                   f"train {train_loss:.4f}  val {val_loss:.4f}")
+            for split, components in (("train", train_components), ("val", val_components)):
+                print(f"[train] {split} weighted contributions: "
+                      f"noise={cfg.LOSS_NOISE_WEIGHT * components['noise']:.6f}  "
+                      f"recon={cfg.LOSS_RECON_WEIGHT * components['recon']:.6f}  "
+                      f"delta={cfg.LOSS_DELTA_WEIGHT * components['delta']:.6f}")
 
         if do_save:
             total_loss = (1 - cfg.VAL_RATE) * train_loss + cfg.VAL_RATE * val_loss
@@ -84,6 +102,8 @@ def main():
                 "model": model.state_dict(),
                 "ema_model": ema_model.state_dict(),
                 "scenarios": dataset.scenarios,
+                "history": history,
+                "loss_components": component_history,
                 "config": {k: v for k, v in vars(cfg).items()
                            if k.isupper() and isinstance(v, (int, float, str, bool, tuple, list))},
             }, run_dir / f"epoch{epoch}_loss{loss_tag}.pt")
@@ -94,7 +114,7 @@ def main():
 
 
 @torch.no_grad()
-def evaluate_val(model, diffusion, val_loader):
+def evaluate_val(model, diffusion, val_loader, return_components=False):
     """每轮重新分层随机抽样 (t, noise)，不复用固定题目。
 
     将 [0, NUM_TIMESTEPS) 划分为 VAL_MC_SAMPLES 个连续区间，
@@ -108,6 +128,7 @@ def evaluate_val(model, diffusion, val_loader):
         raise ValueError("VAL_MC_SAMPLES must be between 1 and NUM_TIMESTEPS")
 
     total_loss = 0.0
+    total_components = {k: 0.0 for k in ("noise", "recon", "delta")}
     total_weight = 0
     for batch in val_loader:
         batch_size = batch["x"].shape[0]
@@ -117,10 +138,17 @@ def evaluate_val(model, diffusion, val_loader):
             t = torch.randint(low, high, (batch_size,))
             noise = torch.randn_like(batch["x"])
             weight = batch_size * (high - low)
-            total_loss += diffusion.fixed_loss(model, batch, t, noise) * weight
+            loss, components = diffusion.fixed_loss(model, batch, t, noise,
+                                                     return_components=True)
+            total_loss += loss * weight
+            for name, value in components.items():
+                total_components[name] += value * weight
             total_weight += weight
     if total_weight == 0:
         raise ValueError("Validation loader contains no samples")
+    if return_components:
+        return total_loss / total_weight, {k: v / total_weight
+                                           for k, v in total_components.items()}
     return total_loss / total_weight
 
 

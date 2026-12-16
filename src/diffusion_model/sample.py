@@ -23,8 +23,8 @@ from model import UNet1D
 
 # ---------------------------------------------------------------- 宏定义
 # 要加载的模型：checkpoints/<RUN_DIR>/<CKPT_NAME>
-RUN_DIR = "12-16-20-00"
-CKPT_NAME = "epoch2000_loss00943.pt"
+RUN_DIR = "12-16-20-58"
+CKPT_NAME = "epoch4000_loss01220.pt"
 
 
 # 各子图绘制的动作分组（按 AU_ORDER 中的通道名引用）
@@ -87,7 +87,8 @@ def main():
         f"unknown scenario '{args.scenario}', trained: {scenarios}"
 
     model = UNet1D(num_scenarios=len(scenarios)).to(device)
-    model.load_state_dict(ckpt["ema_model"])  # EMA 权重采样效果通常更好
+    # model.load_state_dict(ckpt["ema_model"])  # EMA 权重采样效果通常更好
+    model.load_state_dict(ckpt["model"])  # EMA 权重采样效果通常更好
     model.eval()
 
     # demo 条件：起止均为中性脸（所有 AU = 0，归一化后为 -1）

@@ -58,31 +58,46 @@ python sample.py --scenario excited --num 4   # 生成 4 条曲线
 
 ## 组合损失
 
-训练和验证使用同一个总损失：
+训练和验证使用同一个总损失：噪声预测 MSE + 高频超额能量惩罚。
+原来的逐帧曲线重建 MSE 和一阶差分匹配 MSE 已删除。
 
 ```text
 x0_pred = (x_t - sqrt(1-alpha_bar_t) * pred) / sqrt(alpha_bar_t)
 w(t) = min(1, LOSS_AUX_MAX_AMPLIFICATION * alpha_bar_t / (1-alpha_bar_t))
 L_noise = mean((pred - noise)^2)
-L_recon = mean_over_windows(w(t) * mean((x0_pred - x0)^2))
-L_delta = mean_over_windows(w(t) * mean((diff(x0_pred) - diff(x0))^2))
-L_total = 1.0 * L_noise + 0.1 * L_recon + 0.2 * L_delta
+L_high_freq = mean_over_windows(w(t) * mean_over_AUs(
+    sum_over_frequencies(h(f) * relu(P_pred(f) - P_true(f)))))
+L_total = LOSS_NOISE_WEIGHT * L_noise + LOSS_HIGH_FREQ_WEIGHT * L_high_freq
 ```
 
-`diff` 沿帧时间轴计算相邻帧差值，不除以帧间时间；所有曲线使用
-归一化后的强度，还原结果在计算损失前不裁剪、不截断梯度。
-差分项匹配真实动作的变化，不要求真实动作保持不变。
+计算 `P_pred`、`P_true` 时，两条曲线先减去**同一条真实首尾状态的线性插值基线**，
+再分别去均值、乘对称 Hann 窗、计算正交归一化的实数 FFT。单边功率补齐负频率
+能量（DC 和偶数长度的 Nyquist 频点不翻倍），除以 Hann 窗平方和，保持为均方
+强度单位。损失在归一化的 `[-1, 1]` 强度空间计算，还原值不裁剪，保留梯度。
 
-初始系数在 `config.py` 的 `LOSS_NOISE_WEIGHT`、`LOSS_RECON_WEIGHT`、
-`LOSS_DELTA_WEIGHT` 中调整。`LOSS_AUX_MAX_AMPLIFICATION = 1.0` 限制高噪声
-时间步对辅助损失的放大：在当前噪声预测参数化下，
-`L_recon` 对噪声误差的逐窗口有效权重为 `min((1-alpha_bar)/alpha_bar, 1)`。
-系数是训练起点，需要结合生成曲线和验证表现调整。
+对每个 AU 的每个频点，只惩罚预测功率**超过真实曲线**的部分；没有逐帧或复数
+相位匹配，也没有用预测总能量作为分母，因此不能通过抬高 DC 或低频能量来
+稀释高频惩罚。Hann 窗减轻有限窗口的频谱泄漏，但也降低了端点附近的权重；
+该频谱项不保证严格时间平移不变性，也不能单独约束动作幅度或情境语义。
+噪声 MSE 继续承担扩散训练的主要监督。
 
-日志中的 `weighted contributions` 显示三项乘上系数后的贡献，三者相加
-等于对应的 train/val 总损失。检查点保存总损失历史 `history` 和分项历史
-`loss_components`；后者的 `recon`、`delta` 已乘 `w(t)`，尚未乘各自系数。
-loss 图绘制的是 train/val 总损失及其滑动平均。
+`config.py` 中的默认参数：
+
+- `LOSS_NOISE_WEIGHT = 1.0`：噪声预测损失权重。
+- `LOSS_HIGH_FREQ_WEIGHT = 1.0`：高频超额损失权重，作为训练起点。
+- `HIGH_FREQ_CUTOFF_HZ = 3.0`：3 Hz 及以下的频率权重为零。
+- `HIGH_FREQ_TRANSITION_HZ = 1.0`：3–4 Hz 使用 smoothstep 平滑过渡，
+  4 Hz 及以上的频率权重为一。频率按 `TARGET_FPS` 换算，最高为 Nyquist 频率。
+- `LOSS_AUX_MAX_AMPLIFICATION = 3.0`：用于 `w(t)`，抑制高噪声时间步下
+  还原曲线误差对频谱项的放大。
+
+日志中的 `weighted contributions` 显示 `noise`、`high_freq` 两项乘上系数后的
+贡献，其和等于对应的 train/val 总损失。检查点保存总损失历史 `history`、
+分项历史 `loss_components` 和上述配置；其中 `high_freq` 已乘 `w(t)`，
+尚未乘 `LOSS_HIGH_FREQ_WEIGHT`。loss 图绘制总损失及其滑动平均。
+
+使用 `python train.py` 重新训练才能学到新约束，旧检查点的权重不会因修改损失
+自动改善。频率阈值和系数需要结合新采样曲线、动作幅度与多样性调整。
 
 ## 扩展到完整模型（11 种情景，每种 50+ 段视频）
 

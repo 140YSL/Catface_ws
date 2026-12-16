@@ -4,7 +4,7 @@
     cd src/diffusion_model
     python train.py
 
-用 DDPM 损失训练 U-Net，并维护一份 EMA（指数滑动平均）权重。
+用噪声 MSE + 高频超额能量损失训练 U-Net，并维护 EMA 权重。
 每次运行创建 CKPT_DIR/<月-日-时-分>/ 文件夹，检查点按
 epoch{轮数}_loss{五位数字}.pt 命名保存在其中；训练结束后将
 train/val loss 曲线图保存到同一文件夹。有 GPU 时自动使用 GPU。
@@ -49,12 +49,14 @@ def main():
 
     diffusion = GaussianDiffusion(device)
     optim = torch.optim.AdamW(model.parameters(), lr=cfg.LR)
-    print(f"[train] loss weights (noise/recon/delta): "
-          f"{cfg.LOSS_NOISE_WEIGHT}/{cfg.LOSS_RECON_WEIGHT}/{cfg.LOSS_DELTA_WEIGHT}; "
+    print(f"[train] loss weights (noise/high_freq): "
+          f"{cfg.LOSS_NOISE_WEIGHT}/{cfg.LOSS_HIGH_FREQ_WEIGHT}; "
           f"aux max amplification: {cfg.LOSS_AUX_MAX_AMPLIFICATION}")
+    print(f"[train] high-frequency cutoff: {cfg.HIGH_FREQ_CUTOFF_HZ} Hz; "
+          f"transition: {cfg.HIGH_FREQ_TRANSITION_HZ} Hz")
 
     history = {"epoch": [], "train": [], "val": []}
-    component_history = {split: {k: [] for k in ("noise", "recon", "delta")}
+    component_history = {split: {k: [] for k in ("noise", "high_freq")}
                          for split in ("train", "val")}
     for epoch in range(1, cfg.EPOCHS + 1):
         model.train()
@@ -76,7 +78,7 @@ def main():
         model.eval()
         train_loss = float(np.mean(losses))
         train_components = {k: float(np.mean([c[k] for c in component_losses]))
-                            for k in ("noise", "recon", "delta")}
+                            for k in ("noise", "high_freq")}
         val_loss, val_components = evaluate_val(model, diffusion, val_loader,
                                                return_components=True)
         history["epoch"].append(epoch)
@@ -91,8 +93,7 @@ def main():
             for split, components in (("train", train_components), ("val", val_components)):
                 print(f"[train] {split} weighted contributions: "
                       f"noise={cfg.LOSS_NOISE_WEIGHT * components['noise']:.6f}  "
-                      f"recon={cfg.LOSS_RECON_WEIGHT * components['recon']:.6f}  "
-                      f"delta={cfg.LOSS_DELTA_WEIGHT * components['delta']:.6f}")
+                      f"high_freq={cfg.LOSS_HIGH_FREQ_WEIGHT * components['high_freq']:.6f}")
 
         if do_save:
             total_loss = (1 - cfg.VAL_RATE) * train_loss + cfg.VAL_RATE * val_loss
@@ -128,7 +129,7 @@ def evaluate_val(model, diffusion, val_loader, return_components=False):
         raise ValueError("VAL_MC_SAMPLES must be between 1 and NUM_TIMESTEPS")
 
     total_loss = 0.0
-    total_components = {k: 0.0 for k in ("noise", "recon", "delta")}
+    total_components = {k: 0.0 for k in ("noise", "high_freq")}
     total_weight = 0
     for batch in val_loader:
         batch_size = batch["x"].shape[0]

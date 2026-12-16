@@ -42,24 +42,28 @@ BASE_CHANNELS = 32               # demo 规模的通道宽度；正式模型升�
 CHANNEL_MULTS = (1, 2, 4)        # U-Net 各下采样阶段的通道倍数
 NUM_RES_BLOCKS = 2               # 每个阶段的 ResBlock 数量
 ATTENTION_STAGES = (1, 2)        # 启用自注意力的阶段索引
-TIME_EMB_DIM = 128
-COND_EMB_DIM = 128               # 情景 + 起止状态的条件向量维度
+TIME_EMB_DIM = 128                # 扩散时间步嵌入向量维度
+COND_EMB_DIM = 256               # 情景 + 起止状态的条件向量维度
 DROPOUT = 0.1
-COND_DROPOUT_PROB = 0.15         # classifier-free guidance 训练时的条件丢弃概率
+COND_DROPOUT_PROB = 0.10         # classifier-free guidance 训练时的条件丢弃概率
 
 # ---------------------------------------------------------------- 扩散过程
 NUM_TIMESTEPS = 1000             # 训练用扩散步数
 BETA_START = 1e-4
 BETA_END = 0.02
-DDIM_STEPS = 50                  # 采样步数
+DDIM_STEPS = 200                  # 采样步数
 GUIDANCE_SCALE = 2.0             # 采样时的 classifier-free guidance 引导强度
 
 # ---------------------------------------------------------------- 训练
-BATCH_SIZE = 8
-LR = 2e-4
+VAL_RATE = 0.1                   # 验证集占比
+BATCH_SIZE = 16
+LR = 2e-5
 EPOCHS = 2000
 GRAD_CLIP = 1.0
 EMA_DECAY = 0.999
-LOG_EVERY = 50
+VAL_MC_SAMPLES = 4               # val 每窗口分层随机采样组数，每轮重抽 t 和 noise
+TRAIN_MC_SAMPLES = 1             # 每个训练窗口的独立 (t, noise) 组数
+LOG_EVERY = 25
+LOSS_SMOOTH_WINDOW = 25          # loss 图中 train/val 曲线的滑动平均窗口（epoch）
 SAVE_EVERY = 500
 CKPT_DIR = Path(__file__).resolve().parent / "checkpoints"

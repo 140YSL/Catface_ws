@@ -23,8 +23,8 @@ from model import UNet1D
 
 # ---------------------------------------------------------------- 宏定义
 # 要加载的模型：checkpoints/<RUN_DIR>/<CKPT_NAME>
-RUN_DIR = "12-15-22-12"
-CKPT_NAME = "epoch2000_loss00085.pt"
+RUN_DIR = "12-16-20-00"
+CKPT_NAME = "epoch2000_loss00943.pt"
 
 
 # 各子图绘制的动作分组（按 AU_ORDER 中的通道名引用）
@@ -73,6 +73,15 @@ def main():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    saved_config = ckpt.get("config")
+    if saved_config is None:
+        raise ValueError(
+            "该检查点未保存训练配置，无法确保采样配置与训练一致。"
+            "请使用更新后的 train.py 重新训练/保存检查点。")
+    # 模型和扩散实现均从 config 模块读取超参数；先恢复检查点配置，再构造两者。
+    for name, value in saved_config.items():
+        if hasattr(cfg, name):
+            setattr(cfg, name, value)
     scenarios = ckpt["scenarios"]
     assert args.scenario in scenarios, \
         f"unknown scenario '{args.scenario}', trained: {scenarios}"

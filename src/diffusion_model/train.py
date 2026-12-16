@@ -34,7 +34,7 @@ def main():
     print(f"[train] run dir: {run_dir}")
 
     dataset = AUWindowDataset()
-    n_val = max(1, int(0.1 * len(dataset)))
+    n_val = max(1, int(cfg.VAL_RATE * len(dataset)))
     train_set, val_set = random_split(dataset, [len(dataset) - n_val, n_val])
     train_loader = DataLoader(train_set, batch_size=cfg.BATCH_SIZE,
                               shuffle=True, drop_last=True)
@@ -67,10 +67,8 @@ def main():
 
         do_save = epoch % cfg.SAVE_EVERY == 0 or epoch == cfg.EPOCHS
         model.eval()
-        val_losses = [diffusion.training_loss(model, b).item()
-                      for b in val_loader]
         train_loss = float(np.mean(losses))
-        val_loss = float(np.mean(val_losses))
+        val_loss = evaluate_val(model, diffusion, val_loader)
         history["epoch"].append(epoch)
         history["train"].append(train_loss)
         history["val"].append(val_loss)
@@ -79,13 +77,15 @@ def main():
                   f"train {train_loss:.4f}  val {val_loss:.4f}")
 
         if do_save:
-            total_loss = 0.9 * train_loss + 0.1 * val_loss
+            total_loss = (1 - cfg.VAL_RATE) * train_loss + cfg.VAL_RATE * val_loss
             loss_tag = f"{total_loss:.4f}".replace(".", "")
             torch.save({
                 "epoch": epoch,
                 "model": model.state_dict(),
                 "ema_model": ema_model.state_dict(),
                 "scenarios": dataset.scenarios,
+                "config": {k: v for k, v in vars(cfg).items()
+                           if k.isupper() and isinstance(v, (int, float, str, bool, tuple, list))},
             }, run_dir / f"epoch{epoch}_loss{loss_tag}.pt")
             print(f"[train] saved checkpoint epoch{epoch}_loss{loss_tag}.pt")
 
@@ -93,15 +93,61 @@ def main():
     print(f"[train] loss curve saved to {run_dir / 'loss_curve.png'}")
 
 
+@torch.no_grad()
+def evaluate_val(model, diffusion, val_loader):
+    """每轮重新分层随机抽样 (t, noise)，不复用固定题目。
+
+    将 [0, NUM_TIMESTEPS) 划分为 VAL_MC_SAMPLES 个连续区间，
+    每个窗口在各区间独立均匀抽取一个 t，并配一份新的高斯噪声。
+    例如 1000 步、2 组时，区间为 [0, 500) 和 [500, 1000)。
+    按窗口数和区间宽度加权，避免末批较小或区间不等宽带来偏差。
+    """
+    num_samples = cfg.VAL_MC_SAMPLES
+    num_timesteps = cfg.NUM_TIMESTEPS
+    if not 1 <= num_samples <= num_timesteps:
+        raise ValueError("VAL_MC_SAMPLES must be between 1 and NUM_TIMESTEPS")
+
+    total_loss = 0.0
+    total_weight = 0
+    for batch in val_loader:
+        batch_size = batch["x"].shape[0]
+        for k in range(num_samples):
+            low = k * num_timesteps // num_samples
+            high = (k + 1) * num_timesteps // num_samples
+            t = torch.randint(low, high, (batch_size,))
+            noise = torch.randn_like(batch["x"])
+            weight = batch_size * (high - low)
+            total_loss += diffusion.fixed_loss(model, batch, t, noise) * weight
+            total_weight += weight
+    if total_weight == 0:
+        raise ValueError("Validation loader contains no samples")
+    return total_loss / total_weight
+
+
 def plot_loss_curve(history, out_path):
-    """将训练过程中的 train/val loss 曲线绘制到同一张图上。"""
+    """绘制 train/val 的原始 loss 与滑动平均曲线。"""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(10, 5))
-    ax.plot(history["epoch"], history["train"], label="train", alpha=0.85)
-    ax.plot(history["epoch"], history["val"], label="val", alpha=0.85)
+    epochs = np.asarray(history["epoch"])
+    window = min(cfg.LOSS_SMOOTH_WINDOW, len(epochs))
+    for name, color in (("train", "tab:blue"), ("val", "tab:orange")):
+        losses = np.asarray(history[name], dtype=float)
+        if window > 1:
+            # 边缘复制后做居中滑动平均，保持与 epoch 等长并避免两端缺值。
+            left = (window - 1) // 2
+            right = window // 2
+            padded = np.pad(losses, (left, right), mode="edge")
+            smoothed = np.convolve(padded, np.ones(window) / window, mode="valid")
+        else:
+            smoothed = losses
+
+        ax.plot(epochs, losses, color=color, label=f"{name} (raw)",
+                alpha=0.22, linewidth=0.8)
+        ax.plot(epochs, smoothed, color=color,
+                label=f"{name} (moving avg, {window} epochs)", linewidth=1.8)
     ax.set_xlabel("epoch")
     ax.set_ylabel("loss")
     ax.set_yscale("log")

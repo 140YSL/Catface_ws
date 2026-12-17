@@ -32,10 +32,10 @@ from model import UNet1D
 
 # ---------------------------------------------------------------- 宏定义
 # 要加载的模型：checkpoints/<RUN_DIR>/<CKPT_NAME>
-RUN_DIR = "12-16-22-14"
-CKPT_NAME = "epoch2000_loss00221.pt"
-NUM_CANDIDATES = 50
-NUM_SELECTED = 4
+RUN_DIR = "12-16-22-23"
+CKPT_NAME = "epoch3500_loss00127.pt"
+NUM_CANDIDATES = 15
+NUM_SELECTED = 1
 SAMPLE_BATCH_SIZE = 10
 SMOOTHNESS_POWER = 4.0           # 越大，评分越偏向低抖动
 
@@ -164,8 +164,8 @@ def main():
         f"unknown scenario '{args.scenario}', trained: {scenarios}"
 
     model = UNet1D(num_scenarios=len(scenarios)).to(device)
-    # model.load_state_dict(ckpt["ema_model"])  # EMA 权重采样效果通常更好
-    model.load_state_dict(ckpt["model"])  # EMA 权重采样效果通常更好
+    model.load_state_dict(ckpt["ema_model"])  # EMA 权重采样效果通常更好
+    # model.load_state_dict(ckpt["model"])  # EMA 权重采样效果通常更好
     model.eval()
 
     # 固定种子及批大小可复现；不指定种子时从系统随机源抽取，并记入结果。

@@ -10,7 +10,7 @@ plt.rcParams['font.sans-serif'] = ['Noto Sans CJK JP']
 plt.rcParams['axes.unicode_minus'] = False   # 正常显示负号
 
 # NPZ_PATH = (Path(__file__).resolve().parent / "../../../cat_video/organized_real/drowsy/1_auto.npz").resolve()
-NPZ_PATH = (Path(__file__).resolve().parent / "../../../src/diffusion_model/checkpoints/12-16-22-07/epoch2000_loss00221_3.npz").resolve()
+NPZ_PATH = (Path(__file__).resolve().parent / "../../../src/diffusion_model/checkpoints/12-16-22-23/ranked_samples/20261217_153205_914723/epoch3500_loss00127_top1.npz").resolve()
 SMOOTH_NPZ_PATH = NPZ_PATH.parent / f"{NPZ_PATH.stem}_smooth.npz"
 
 SMOOTH_SAMPLE_RATE = 120  # 平滑曲线每秒采样点数

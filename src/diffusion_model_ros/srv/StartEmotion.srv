@@ -1,0 +1,4 @@
+string emotion
+---
+bool success
+string message

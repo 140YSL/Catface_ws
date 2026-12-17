@@ -1,0 +1,8 @@
+#!@Python3_EXECUTABLE@
+"""Run emotion playback using the Python interpreter selected at build time."""
+
+from diffusion_model_ros.emotion_show import main
+
+
+if __name__ == '__main__':
+    main()

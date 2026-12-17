@@ -14,7 +14,10 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-import config as cfg
+if __package__:
+    from . import config as cfg
+else:
+    import config as cfg
 
 
 def list_scenarios(data_roots=cfg.DATA_ROOTS):

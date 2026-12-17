@@ -22,7 +22,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-import config as cfg
+if __package__:
+    from . import config as cfg
+else:
+    import config as cfg
 
 
 class SinusoidalTimeEmbedding(nn.Module):

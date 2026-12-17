@@ -20,15 +20,22 @@ import argparse
 from datetime import datetime
 import json
 from pathlib import Path
+import threading
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import torch
 
-import config as cfg
-from dataset import denormalize
-from diffusion import GaussianDiffusion
-from model import UNet1D
+if __package__:
+    from . import config as cfg
+    from .dataset import denormalize
+    from .diffusion import GaussianDiffusion
+    from .model import UNet1D
+else:
+    import config as cfg
+    from dataset import denormalize
+    from diffusion import GaussianDiffusion
+    from model import UNet1D
 
 # ---------------------------------------------------------------- 宏定义
 # 要加载的模型：checkpoints/<RUN_DIR>/<CKPT_NAME>
@@ -83,6 +90,108 @@ def score_curve(curve, fps, cutoff_hz, smoothness_power=SMOOTHNESS_POWER):
     score = 100.0 * (action_rms / cfg.AU_MAX) * low_ratio ** smoothness_power
     return {"score": float(score), "action_rms": action_rms,
             "high_freq_ratio": high_ratio, "low_freq_ratio": low_ratio}
+
+
+class EmotionCurveGenerator:
+    """Load EMA weights once and select the best of multiple in-memory curves.
+
+    All arrays use (11, T), intensities 0..5, and cfg.AU_ORDER channel order.
+    Use one generator per process: the existing model uses module-level config.
+    """
+
+    def __init__(self, checkpoint=None, *, device=None, candidates=15,
+                 batch_size=SAMPLE_BATCH_SIZE, steps=None, guidance=None):
+        self.lock = threading.Lock()
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.checkpoint = Path(checkpoint or cfg.CKPT_DIR / RUN_DIR / CKPT_NAME)
+        ckpt = torch.load(self.checkpoint, map_location=self.device, weights_only=False)
+        if not ckpt.get("config"):
+            raise ValueError("Checkpoint must contain its training config")
+        for name, value in ckpt["config"].items():
+            if name.isupper() and hasattr(cfg, name):
+                setattr(cfg, name, value)
+        self.au_order = tuple(cfg.AU_ORDER)
+        self.fps = cfg.TARGET_FPS
+        self.scenarios = tuple(ckpt["scenarios"])
+        self.steps = cfg.DDIM_STEPS if steps is None else steps
+        self.guidance = cfg.GUIDANCE_SCALE if guidance is None else guidance
+        self.cutoff = cfg.HIGH_FREQ_CUTOFF_HZ
+        if (candidates < 1 or batch_size < 1 or not 1 <= self.steps <= cfg.NUM_TIMESTEPS
+                or not np.isfinite(self.guidance) or not 0 < self.cutoff < self.fps / 2):
+            raise ValueError("Invalid sampling parameters")
+        self.candidates = candidates
+        self.batch_size = batch_size
+        self.model = UNet1D(num_scenarios=len(self.scenarios)).to(self.device)
+        self.model.load_state_dict(ckpt["ema_model"])
+        self.model.eval()
+        self.diffusion = GaussianDiffusion(self.device)
+        self.last_report = None
+
+    @torch.inference_mode()
+    def generate_emotion_curve(self, emotion, start, end, *, cancel=None):
+        """Return the highest scoring curve without writing files.
+
+        cancel, when provided, is a callable checked between sampling batches.
+        last_report contains all candidate scores from the most recent call.
+        """
+        if emotion not in self.scenarios:
+            raise ValueError(f"Unknown emotion {emotion!r}; trained: {self.scenarios}")
+        endpoints = np.asarray([start, end], dtype=np.float32)
+        if (endpoints.shape != (2, len(self.au_order))
+                or not np.isfinite(endpoints).all()
+                or np.any((endpoints < 0) | (endpoints > cfg.AU_MAX))):
+            raise ValueError("start/end must each contain 11 finite AU values in [0, 5]")
+        with self.lock:
+            condition = torch.as_tensor(
+                endpoints / (cfg.AU_MAX / 2) - 1, device=self.device)
+            best, best_score, evaluations = None, -np.inf, []
+            for offset in range(0, self.candidates, self.batch_size):
+                if cancel is not None and cancel():
+                    raise InterruptedError("Emotion sampling cancelled")
+                count = min(self.batch_size, self.candidates - offset)
+                cond = {
+                    "scenario": torch.full((count,), self.scenarios.index(emotion),
+                                           device=self.device, dtype=torch.long),
+                    "x_start": condition[0].expand(count, -1),
+                    "x_end": condition[1].expand(count, -1),
+                }
+                raw = self.diffusion.ddim_sample(
+                    self.model, cond, num_steps=self.steps,
+                    guidance_scale=self.guidance).cpu().numpy()
+                for index, curve in enumerate(denormalize(raw)):
+                    row = {"candidate_id": offset + index + 1,
+                           "valid": bool(np.isfinite(raw[index]).all())}
+                    if row["valid"]:
+                        # Preserve the exact physical endpoint values after float conversion.
+                        curve[:, 0], curve[:, -1] = endpoints
+                        row.update(score_curve(curve, self.fps, self.cutoff))
+                        if row["score"] > best_score:
+                            best, best_score = curve.copy(), row["score"]
+                    evaluations.append(row)
+            if best is None:
+                raise RuntimeError("No finite diffusion candidates")
+            winner = max((row for row in evaluations if row["valid"]),
+                         key=lambda row: row["score"])
+            self.last_report = {
+                "emotion": emotion, "checkpoint": str(self.checkpoint), "weights": "ema_model",
+                "fps": self.fps, "steps": self.steps, "guidance": self.guidance,
+                "score_cutoff_hz": self.cutoff, "candidates": self.candidates,
+                "selected_candidate_id": winner["candidate_id"], "ranking": evaluations,
+            }
+            return best
+
+
+_default_generator = None
+_generator_lock = threading.Lock()
+
+
+def generate_emotion_curve(emotion, start, end):
+    """Generate with a lazily cached default model; return an (11, T) array."""
+    global _default_generator
+    with _generator_lock:
+        if _default_generator is None:
+            _default_generator = EmotionCurveGenerator()
+    return _default_generator.generate_emotion_curve(emotion, start, end)
 
 
 def plot_sample(npz_path):
@@ -206,8 +315,8 @@ def main():
     if len(ranked) < args.num:
         raise RuntimeError(f"Only {len(ranked)} finite candidates; cannot save top {args.num}")
     stem = Path(args.checkpoint).stem
-    run_name = datetime.now(ZoneInfo("Asia/Manila")).strftime("%Y%m%d_%H%M%S_%f")
-    out_dir = Path(args.checkpoint).parent / "ranked_samples" / run_name
+    run_name = datetime.now(ZoneInfo("Asia/Manila")).strftime("sample-curve_%m-%d-%H-%M")
+    out_dir = Path(args.checkpoint).parent / run_name
     out_dir.mkdir(parents=True, exist_ok=False)
     time_axis = np.arange(cfg.SEQ_LEN) / cfg.TARGET_FPS
     for rank, row in enumerate(ranked, start=1):
@@ -229,7 +338,7 @@ def main():
               f"score={row['score']:.3f}, HF={100 * row['high_freq_ratio']:.2f}%, "
               f"action RMS={row['action_rms']:.3f}")
     report = {
-        "checkpoint": str(Path(args.checkpoint).resolve()), "weights": "model",
+        "checkpoint": str(Path(args.checkpoint).resolve()), "weights": "ema_model",
         "scenario": args.scenario, "seed": seed, "batch_size": args.batch_size,
         "num_candidates": args.candidates, "num_selected": args.num,
         "steps": steps, "guidance_scale": guidance,

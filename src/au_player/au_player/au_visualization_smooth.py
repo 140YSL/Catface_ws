@@ -100,7 +100,8 @@ def repair_local_outliers(timestamps, values, window_seconds=0.25,
 def smooth_constrained(timestamps, values, smooth_x, smooth_weight=0.0001,
                        fidelity_weight=0.85, robust_delta=0.8,
                        max_speed=50.0, max_acceleration=200.0,
-                       outlier_window=0.12, outlier_threshold=1.0):
+                       outlier_window=0.12, outlier_threshold=1.0,
+                       preserve_endpoints=False):
     """Offline robust C2 spline with time-based curvature and derivative limits.
 
     Weights apply to mean pseudo-Huber error and mean squared second derivative
@@ -159,6 +160,13 @@ def smooth_constrained(timestamps, values, smooth_x, smooth_weight=0.0001,
                    LinearConstraint(acceleration_matrix, -max_acceleration, max_acceleration)]
     # A constant is always feasible, even for data with extreme jumps.
     initial = np.full(count, np.median(cleaned))
+    if preserve_endpoints:
+        endpoint_values = np.clip(values[[0, -1]], 0, 5)
+        constraints.append(LinearConstraint(
+            basis(timestamps[[0, -1]]), endpoint_values, endpoint_values))
+        # Greville abscissae reproduce the straight line exactly as a cubic spline.
+        greville = np.array([knots[i + 1:i + 4].mean() for i in range(count)])
+        initial = np.interp(greville, timestamps[[0, -1]], endpoint_values)
     result = minimize(objective, initial, jac=True, method="SLSQP",
                       bounds=Bounds(0, 5), constraints=constraints,
                       options={"maxiter": 500, "ftol": 1e-9})
@@ -175,6 +183,45 @@ SMOOTH_FUNCS = {
     "gaussian": smooth_gaussian,
     "constrained": smooth_constrained,
 }
+
+
+def get_smooth_npz(curve, source_fps=30, output_fps=120, method=None):
+    """Return a smoothed (11, T) AU array in memory, without reading/writing NPZ.
+
+    Channels follow AU_GROUPS flattened order. Preserve duration and endpoint
+    values; 128 frames at 30 Hz become 509 frames at exactly 120 Hz.
+    The constrained method uses the same spline objective and derivative limits
+    as the visualization, adding endpoint equality constraints for playback.
+    """
+    curve = np.asarray(curve, dtype=np.float64)
+    if (curve.ndim != 2 or curve.shape[0] != 11 or curve.shape[1] < 2
+            or not np.isfinite(curve).all() or np.any((curve < 0) | (curve > 5))):
+        raise ValueError("Expected finite (11, T>=2) AU curve in [0, 5]")
+    if (not np.isfinite([source_fps, output_fps]).all()
+            or min(source_fps, output_fps) <= 0):
+        raise ValueError("Sampling rates must be finite and positive")
+    method = SMOOTH_METHOD if method is None else method
+    smooth_func = SMOOTH_FUNCS[method]
+    intervals = (curve.shape[1] - 1) * output_fps / source_fps
+    if not np.isclose(intervals, round(intervals)):
+        raise ValueError("Duration must contain an integer number of output intervals")
+    timestamps = np.arange(curve.shape[1]) / source_fps
+    smooth_x = np.arange(round(intervals) + 1) / output_fps
+    # Remove possible floating point error at the shared final timestamp.
+    smooth_x[-1] = timestamps[-1]
+    result = []
+    for values in curve:
+        if method == "constrained":
+            smoothed = smooth_func(timestamps, values, smooth_x, preserve_endpoints=True)
+        else:
+            smoothed = smooth_func(timestamps, values, smooth_x)
+            tau = smooth_x / smooth_x[-1]
+            smoothed += ((values[0] - smoothed[0]) * (1 - tau)
+                         + (values[-1] - smoothed[-1]) * tau)
+        smoothed = np.clip(smoothed, 0, 5)
+        smoothed[[0, -1]] = values[[0, -1]]
+        result.append(smoothed)
+    return np.stack(result)
 
 
 def make_smooth_x(timestamps):
